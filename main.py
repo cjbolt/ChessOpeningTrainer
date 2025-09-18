@@ -4,6 +4,7 @@ import argparse
 import os
 import chess
 import chess.pgn
+import chess.engine
 import subprocess
 import datetime
 
@@ -26,10 +27,9 @@ def get_move_number(full_fen):
     return int(fen_elements[5])
 
 
-def create_new_output_file(output_folder, output_file_count):
-    output_filepath = os.path.join(output_folder, str(output_file_count) + ".txt")
+def create_new_output_file():
     try:
-        output_file = open(output_filepath, 'w')
+        output_file = open("C:\\Users\\c_j_b\\ChessOpeningTrainer\\output.txt", 'w')
     except OSError:
         raise Exception("output file error")
     return output_file
@@ -89,7 +89,7 @@ if __name__ == '__main__':
                         data = {}
                         data["reached"] = 1
                         data["moves_played"] = {text_move: 1}
-                        data["fen"] = transposable_fen
+                        data["fen"] = fen
                     else:
                         data['reached'] += 1
                         moves_dict = data["moves_played"]
@@ -111,10 +111,26 @@ if __name__ == '__main__':
         result.append((data["reached"], data["fen"], data["moves_played"]))
     sorted_result = sorted(result, reverse=True)
 
-    for i in range(1, 60):
-        print(sorted_result[i])
-        print(chess.Board(sorted_result[i][1]))
+    output_file = create_new_output_file()
 
+    engine = chess.engine.SimpleEngine.popen_uci(
+        "C:\\Users\\c_j_b\\ChessOpeningTrainer\\stockfish-windows-x86-64-avx2.exe")
+    for position in sorted_result:
+        if get_move_number(position[1]) > 4 and position[0] > 5:
+            played = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
+            output_file.writelines(f"fen {position[1]}\nreached {position[0]}\n{played}\n")
+
+            bd = chess.Board(position[1])
+            output_file.writelines(str(bd)+"\n")
+
+            info = engine.analyse(bd, chess.engine.Limit(depth=24))
+            score = str(info["score"])
+            #pv = str(info["pv"])
+            best = bd.san(info["pv"][0])
+            output_file.writelines(f"Stockfish says {score}\nbest_move {best}\n\n")
+    engine.quit()
+
+    output_file.close()
     # if args.mode:
     #     if "preprocess" in args.mode:
     #         output_filepath = os.path.join(output_path, args.output)
