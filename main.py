@@ -1,18 +1,10 @@
-import gc
 import time
 import argparse
 import os
-import chess
-import chess.pgn
 import chess.engine
-import subprocess
-import datetime
-
-
-def parse_training_entry(training_line):
-    tokens = training_line.split('|')
-    assert len(tokens) == 3
-    return {"fen": tokens[0], "score": int(tokens[1])}
+import chess.pgn
+import chess.svg
+import dominate
 
 
 def get_fen_position_only(full_fen):
@@ -29,27 +21,10 @@ def get_move_number(full_fen):
 
 def create_new_output_file():
     try:
-        output_file = open("C:\\Users\\c_j_b\\ChessOpeningTrainer\\output.txt", 'w')
+        output_file = open("C:\\Users\\c_j_b\\ChessOpeningTrainer\\output.html", 'w')
     except OSError:
         raise Exception("output file error")
     return output_file
-
-
-def clean_folder(temp_folder_path):
-    for filename in os.listdir(temp_folder_path):
-        file_path = os.path.join(temp_folder_path, filename)
-        try:
-            if os.path.isfile(file_path) or os.path.islink(file_path):
-                os.remove(file_path)
-        except Exception as e:
-            print('Failed to delete %s. Reason: %s' % (file_path, e))
-
-
-def prepare_folder(path):
-    if os.path.exists(path):
-        clean_folder(path)
-    else:
-        os.mkdir(path)
 
 
 if __name__ == '__main__':
@@ -113,42 +88,38 @@ if __name__ == '__main__':
 
     output_file = create_new_output_file()
 
-    engine = chess.engine.SimpleEngine.popen_uci(
-        "C:\\Users\\c_j_b\\ChessOpeningTrainer\\stockfish-windows-x86-64-avx2.exe")
-    for position in sorted_result:
-        if get_move_number(position[1]) > 4 and position[0] > 5:
-            played = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
-            output_file.writelines(f"fen {position[1]}\nreached {position[0]}\n{played}\n")
+    with dominate.document(title='ChessOpeningCoach') as doc:
 
-            bd = chess.Board(position[1])
-            output_file.writelines(str(bd)+"\n")
+        engine = chess.engine.SimpleEngine.popen_uci(
+            "C:\\Users\\c_j_b\\ChessOpeningTrainer\\stockfish-windows-x86-64-avx2.exe")
 
-            info = engine.analyse(bd, chess.engine.Limit(depth=24))
-            score = str(info["score"])
-            #pv = str(info["pv"])
-            best = bd.san(info["pv"][0])
-            output_file.writelines(f"Stockfish says {score}\nbest_move {best}\n\n")
-    engine.quit()
+        for position in sorted_result:
+            if get_move_number(position[1]) > 4 and position[0] > 5:
+                played = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
+                doc.body.add(dominate.tags.p(f"reached {position[0]}"))
+                doc.body.add(dominate.tags.p(f"played moves {played}"))
+
+                bd = chess.Board(position[1])
+                info = engine.analyse(bd, chess.engine.Limit(depth=16))
+                score = str(info["score"])
+                pv = str(info["pv"])
+                best_move = info["pv"][0]
+
+                doc.body.add(dominate.tags.p(f"eval {score}"))
+                position_svg = chess.svg.board(
+                    bd,
+                    borders=False,
+                    orientation=chess.BLACK,
+                    arrows=[chess.svg.Arrow(best_move.from_square, best_move.to_square, color="#0000cccc")],
+                    size=350
+                )
+                doc.body.add(dominate.util.raw(position_svg))
+                doc.body.add(dominate.tags.p(f"principal variation {pv}"))
+        engine.quit()
+
+        output_file.write(doc.render())
 
     output_file.close()
-    # if args.mode:
-    #     if "preprocess" in args.mode:
-    #         output_filepath = os.path.join(output_path, args.output)
-    #         if os.path.exists(output_filepath):
-    #             raise Exception(f"output file exists at {output_filepath}")
-    #         pre_process_single_file(input_filepath, output_filepath)
-    #     elif "rationalise" in args.mode:
-    #         output_folder = os.path.join(output_path, args.output)
-    #         rationalise(input_filepath, output_folder)
-    #     elif "bullet" in args.mode:
-    #         output_folder = os.path.join(output_path, args.output)
-    #         bullet(input_filepath, output_folder)
-    #     elif "remove_draws" in args.mode:
-    #         filter_draws_out(input_filepath)
-    #     else:
-    #         print(f"unknown mode {args.mode} specified, exiting")
-    # else:
-    #     print("no mode specified, exiting")
 
     print(f'Completed in {time.time() - start:.2f}s')
 
