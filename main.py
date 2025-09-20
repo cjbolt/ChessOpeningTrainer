@@ -48,6 +48,8 @@ if __name__ == '__main__':
     start = time.time()
     print("Starting...")
 
+    # Stage 1, read PGN and create data structure which is a list of tuples, where:
+    # (reached count, fen, dict of keys: SAN moves played at position values: move played count)
     positions = {}
     pgn = open(input_filepath)
     pgn_read = False
@@ -92,8 +94,9 @@ if __name__ == '__main__':
         result.append(data)
     sorted_result = sorted(result, reverse=True)
 
+    # Stage 2, analyse this data structure from stage 1 and create HTML output summary with SVG images of the chess
+    # board and best move from stockfish, with arrows showing moves tried
     output_file = create_new_output_file()
-
     with dominate.document(title='ChessOpeningCoach') as doc:
 
         engine = chess.engine.SimpleEngine.popen_uci(
@@ -133,7 +136,6 @@ if __name__ == '__main__':
         engine.quit()
 
         output_file.write(doc.render())
-
     output_file.close()
 
     print(f'Completed in {time.time() - start:.2f}s')
