@@ -1,6 +1,8 @@
 import time
 import argparse
 import os
+
+import chess
 import chess.engine
 import chess.pgn
 import chess.svg
@@ -29,13 +31,20 @@ def create_new_output_file():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", help="can be 'preprocess' or 'rationalise'")
-    parser.add_argument("--input", help="Input file to check for duplicates, relative path to cwd")
+    parser.add_argument("--player", help="Analyse positions for either 'black' or 'white'")
+    parser.add_argument("--input", help="Input pgn file of players games")
     parser.add_argument("--output", help="Output filename, will be created in same path as input")
+    parser.add_argument("--from_move", help="Analyse positions after this move number", default=4, type=int)
+    parser.add_argument("--to_move", help="Analyse positions till this move number", default=15, type=int)
+    parser.add_argument("--min_positions", help="Need position to be reached this many times to include it in output",
+                        default=5, type=int)
+    parser.add_argument("--do_eval", help="Evaluate the positions with Stockfish", default=True, type=bool)
     args = parser.parse_args()
 
     input_filepath = os.path.abspath(args.input)
     output_path = os.path.dirname(input_filepath)
+    target_ply = args.to_move * 2
+    analyse_for_player = chess.BLACK if args.player == "black" else chess.WHITE
 
     start = time.time()
     print("Starting...")
@@ -48,11 +57,11 @@ if __name__ == '__main__':
         if game:
             # Read first 20 moves into a dictionary of fens with move taken, etc
             board = game.board()
-            ply = 1
+            ply = 0
             for move in game.mainline_moves():
-                if ply == 31 or not move:
+                if ply > target_ply or not move:
                     break
-                if board.turn == chess.BLACK:
+                if board.turn == analyse_for_player:
                     # only care to collect data about black to move positions
                     text_move = board.san(move)
                     fen = board.fen()
@@ -93,10 +102,12 @@ if __name__ == '__main__':
         engine = chess.engine.SimpleEngine.popen_uci(
             "C:\\Users\\c_j_b\\ChessOpeningTrainer\\stockfish-windows-x86-64-avx2.exe")
 
+        num = 0
         for position in sorted_result:
-            if get_move_number(position[1]) > 4 and position[0] > 5:
+            if get_move_number(position[1]) > args.from_move and position[0] > 5:
                 played = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
-                doc.body.add(dominate.tags.p(f"reached {position[0]}"))
+                doc.body.add(dominate.tags.h1(f"Position {num}"))
+                doc.body.add(dominate.tags.p(f"reached {position[0]} times"))
                 doc.body.add(dominate.tags.p(f"played moves {played}"))
 
                 bd = chess.Board(position[1])
@@ -106,15 +117,22 @@ if __name__ == '__main__':
                 best_move = info["pv"][0]
 
                 doc.body.add(dominate.tags.p(f"eval {score}"))
-                position_svg = chess.svg.board(
-                    bd,
-                    borders=False,
-                    orientation=chess.BLACK,
-                    arrows=[chess.svg.Arrow(best_move.from_square, best_move.to_square, color="#0000cccc")],
-                    size=350
-                )
+
+                move_arrows = []
+                for san_move in played.keys():
+                    tried_move = bd.parse_san(san_move)
+                    move_arrows.append(chess.svg.Arrow(tried_move.from_square, tried_move.to_square, color="#cc000088"))
+                move_arrows.append(chess.svg.Arrow(best_move.from_square, best_move.to_square, color="#0000cccc"))
+                position_svg = chess.svg.board(bd, borders=False, orientation=analyse_for_player,
+                                               arrows=move_arrows, size=350)
                 doc.body.add(dominate.util.raw(position_svg))
-                doc.body.add(dominate.tags.p(f"principal variation {pv}"))
+                pv_as_san = []
+                for pv_move in info["pv"]:
+                    pv_as_san.append(bd.san(pv_move))
+                    bd.push(pv_move)
+                pv_string = ", ".join(pv_as_san)
+                doc.body.add(dominate.tags.p(f"principal variation is: {pv_string}"))
+                num += 1
         engine.quit()
 
         output_file.write(doc.render())
