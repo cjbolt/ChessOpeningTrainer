@@ -2,7 +2,6 @@ import time
 import argparse
 import os
 
-import chess
 import chess.engine
 import chess.pgn
 import chess.svg
@@ -55,7 +54,7 @@ if __name__ == '__main__':
     while not pgn_read:
         game = chess.pgn.read_game(pgn)
         if game:
-            # Read first 20 moves into a dictionary of fens with move taken, etc
+            # Read moves to target ply into a dictionary of fen for the purpose of collating transpositions
             board = game.board()
             ply = 0
             for move in game.mainline_moves():
@@ -70,20 +69,18 @@ if __name__ == '__main__':
                     # update data
                     data = positions.get(transposable_fen)
                     if not data:
-                        data = {}
-                        data["reached"] = 1
-                        data["moves_played"] = {text_move: 1}
-                        data["fen"] = fen
+                        positions[transposable_fen] = (1, fen, {text_move: 1})
                     else:
-                        data['reached'] += 1
-                        moves_dict = data["moves_played"]
+                        new_count = data[0] + 1
+                        moves_dict = data[2]
                         if not moves_dict.get(text_move):
                             moves_dict[text_move] = 1
                         else:
                             count = moves_dict.get(text_move)
                             count += 1
                             moves_dict[text_move] = count
-                    positions[transposable_fen] = data
+                        updated_data = (data[0]+1, data[1], moves_dict)
+                        positions[transposable_fen] = updated_data
 
                 board.push(move)
                 ply += 1
@@ -92,7 +89,7 @@ if __name__ == '__main__':
 
     result = []
     for data in positions.values():
-        result.append((data["reached"], data["fen"], data["moves_played"]))
+        result.append(data)
     sorted_result = sorted(result, reverse=True)
 
     output_file = create_new_output_file()
@@ -111,7 +108,7 @@ if __name__ == '__main__':
                 doc.body.add(dominate.tags.p(f"played moves {played}"))
 
                 bd = chess.Board(position[1])
-                info = engine.analyse(bd, chess.engine.Limit(depth=16))
+                info = engine.analyse(bd, chess.engine.Limit(depth=20))
                 score = str(info["score"])
                 pv = str(info["pv"])
                 best_move = info["pv"][0]
