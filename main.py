@@ -37,51 +37,59 @@ if __name__ == '__main__':
     parser.add_argument("--to_move", help="Analyse positions till this move number", default=15, type=int)
     parser.add_argument("--min_positions", help="Need position to be reached this many times to include it in output",
                         default=5, type=int)
-    parser.add_argument("--do_eval", help="Evaluate the positions with Stockfish", default=True, type=bool)
+    parser.add_argument("--eval_depth", help="Evaluate to depth in ply", default=16, type=int)
     args = parser.parse_args()
 
     input_filepath = os.path.abspath(args.input)
     output_path = os.path.dirname(input_filepath)
     target_ply = args.to_move * 2
     analyse_for_player = chess.BLACK if args.player == "black" else chess.WHITE
+    depth = args.eval_depth
 
     start = time.time()
     print("Starting...")
 
     # Stage 1, read PGN and create data structure which is a list of tuples, where:
-    # (reached count, fen, dict of keys: SAN moves played at position values: move played count)
+    # (reached count, fen, dict of keys: SAN moves played at position values: move played count, reached by line)
     positions = {}
     pgn = open(input_filepath)
     pgn_read = False
     while not pgn_read:
         game = chess.pgn.read_game(pgn)
         if game:
-            # Read moves to target ply into a dictionary of fen for the purpose of collating transpositions
+            # Read moves to the target ply into a dict, indexed by fen, for the purpose of collating transpositions
             board = game.board()
             ply = 0
             for move in game.mainline_moves():
                 if ply > target_ply or not move:
                     break
                 if board.turn == analyse_for_player:
-                    # only care to collect data about black to move positions
+                    # only care to collect data about selected player on move positions
                     text_move = board.san(move)
                     fen = board.fen()
                     transposable_fen = get_fen_position_only(fen)
+                    line = board.root().variation_san(board.move_stack)
 
                     # update data
                     data = positions.get(transposable_fen)
                     if not data:
-                        positions[transposable_fen] = (1, fen, {text_move: 1})
+                        positions[transposable_fen] = (1, fen, {text_move: 1}, None)
                     else:
                         new_count = data[0] + 1
                         moves_dict = data[2]
+                        reached_by = data[3]
+                        if reached_by:
+                            reached_by.add(line)
+                        else:
+                            reached_by = {line}
+
                         if not moves_dict.get(text_move):
                             moves_dict[text_move] = 1
                         else:
                             count = moves_dict.get(text_move)
                             count += 1
                             moves_dict[text_move] = count
-                        updated_data = (data[0]+1, data[1], moves_dict)
+                        updated_data = (data[0]+1, data[1], moves_dict, reached_by)
                         positions[transposable_fen] = updated_data
 
                 board.push(move)
@@ -104,34 +112,44 @@ if __name__ == '__main__':
 
         num = 0
         for position in sorted_result:
-            if get_move_number(position[1]) > args.from_move and position[0] > 5:
-                played = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
+            if get_move_number(position[1]) > args.from_move and position[0] > args.min_positions:
+                played_moves = dict(sorted(position[2].items(), key=lambda item: item[1], reverse=True))
                 doc.body.add(dominate.tags.h1(f"Position {num}"))
                 doc.body.add(dominate.tags.p(f"reached {position[0]} times"))
-                doc.body.add(dominate.tags.p(f"played moves {played}"))
 
-                bd = chess.Board(position[1])
-                info = engine.analyse(bd, chess.engine.Limit(depth=20))
-                score = str(info["score"])
-                pv = str(info["pv"])
-                best_move = info["pv"][0]
+                doc.body.add(dominate.tags.p("played moves"))
+                with dominate.tags.ul() as ul:
+                    for move, count in played_moves.items():
+                        ul.add(dominate.tags.li(f"{move} {count}"))
+                    doc.body.add(ul)
 
-                doc.body.add(dominate.tags.p(f"eval {score}"))
+                doc.body.add(dominate.tags.p("arising from"))
+                with dominate.tags.ul() as ul:
+                    for line in position[3]:
+                        ul.add(dominate.tags.li(f"{line}"))
+                    doc.body.add(ul)
 
                 move_arrows = []
-                for san_move in played.keys():
+                bd = chess.Board(position[1])
+                for san_move in played_moves.keys():
                     tried_move = bd.parse_san(san_move)
                     move_arrows.append(chess.svg.Arrow(tried_move.from_square, tried_move.to_square, color="#cc000088"))
-                move_arrows.append(chess.svg.Arrow(best_move.from_square, best_move.to_square, color="#0000cccc"))
+
+                if depth > 0:
+                    info = engine.analyse(bd, chess.engine.Limit(depth=depth))
+                    score = str(info["score"])
+                    best_move = info["pv"][0]
+
+                    doc.body.add(dominate.tags.p(f"eval {score}"))
+
+                    pv_string = bd.variation_san(info["pv"])
+                    doc.body.add(dominate.tags.p(f"principal variation is: {pv_string}"))
+
+                    move_arrows.append(chess.svg.Arrow(best_move.from_square, best_move.to_square, color="#0000cccc"))
+
                 position_svg = chess.svg.board(bd, borders=False, orientation=analyse_for_player,
                                                arrows=move_arrows, size=350)
                 doc.body.add(dominate.util.raw(position_svg))
-                pv_as_san = []
-                for pv_move in info["pv"]:
-                    pv_as_san.append(bd.san(pv_move))
-                    bd.push(pv_move)
-                pv_string = ", ".join(pv_as_san)
-                doc.body.add(dominate.tags.p(f"principal variation is: {pv_string}"))
                 num += 1
         engine.quit()
 
